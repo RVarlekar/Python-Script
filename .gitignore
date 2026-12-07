@@ -1,0 +1,7 @@
+# browser history dumps: personal data, never publish
+browser_forensics*.csv
+browser_forensics*.html
+browser_forensics*.json
+__pycache__/
+*.pyc
+.env

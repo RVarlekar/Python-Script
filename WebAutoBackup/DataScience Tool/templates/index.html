@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Browser Forensics Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="logo">
+                <div class="logo-icon">🔍</div>
+                <h1>Forensics</h1>
+            </div>
+            <nav>
+                <ul>
+                    <li class="active"><a href="#">Dashboard</a></li>
+                    <li><a href="#" onclick="triggerScan()">Run New Scan</a></li>
+                </ul>
+            </nav>
+            <div class="sidebar-footer">
+                <p>MSSQL Connected ✅</p>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <header>
+                <h2>Overview Dashboard</h2>
+                <div class="header-actions">
+                    <button class="btn primary" onclick="loadStats(); loadRecords()">↻ Refresh Data</button>
+                </div>
+            </header>
+
+            <!-- Stats Overview -->
+            <section class="stats-grid">
+                <div class="stat-card">
+                    <h3>Total Records</h3>
+                    <p class="stat-value" id="stat-total">-</p>
+                </div>
+                <div class="stat-card">
+                    <h3>Active Records</h3>
+                    <p class="stat-value text-success" id="stat-active">-</p>
+                </div>
+                <div class="stat-card">
+                    <h3>Recovered (Deleted)</h3>
+                    <p class="stat-value text-warning" id="stat-recovered">-</p>
+                </div>
+            </section>
+
+            <!-- Data Table -->
+            <section class="data-section">
+                <div class="section-header">
+                    <h3>Recent Extractions</h3>
+                    <input type="text" id="searchInput" placeholder="Search URLs or Titles..." onkeyup="filterTable()">
+                </div>
+                
+                <div class="table-container">
+                    <table id="recordsTable">
+                        <thead>
+                            <tr>
+                                <th>Timestamp</th>
+                                <th>Browser</th>
+                                <th>Type</th>
+                                <th>Status</th>
+                                <th>Title / URL</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tableBody">
+                            <tr>
+                                <td colspan="5" class="loading-cell">Loading records...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Notification Toast -->
+    <div id="toast" class="toast hidden"></div>
+
+    <script>
+        // Fetch and populate stats
+        async function loadStats() {
+            try {
+                const res = await fetch('/api/stats');
+                const data = await res.json();
+                if (data.error) throw new Error(data.error);
+
+                document.getElementById('stat-total').innerText = data.total.toLocaleString();
+                document.getElementById('stat-active').innerText = data.active.toLocaleString();
+                document.getElementById('stat-recovered').innerText = data.recovered.toLocaleString();
+            } catch (err) {
+                console.error("Error loading stats:", err);
+                showToast("Failed to connect to MSSQL Database", "error");
+            }
+        }
+
+        // Fetch and populate table
+        async function loadRecords() {
+            try {
+                const res = await fetch('/api/records?limit=100');
+                const data = await res.json();
+                if (data.error) throw new Error(data.error);
+
+                const tbody = document.getElementById('tableBody');
+                tbody.innerHTML = '';
+
+                if (data.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">No records found in database.</td></tr>';
+                    return;
+                }
+
+                data.forEach(row => {
+                    const tr = document.createElement('tr');
+                    
+                    // Style badge based on status
+                    const isRecovered = row.status && row.status.toUpperCase().includes('RECOVERED');
+                    const statusBadge = `<span class="badge ${isRecovered ? 'badge-warning' : 'badge-success'}">${row.status}</span>`;
+                    
+                    tr.innerHTML = `
+                        <td>${row.timestamp || row.extraction_date}</td>
+                        <td><span class="browser-icon">${row.browser}</span></td>
+                        <td>${row.record_type}</td>
+                        <td>${statusBadge}</td>
+                        <td>
+                            <div class="truncate-title" title="${row.title}">${row.title || 'Unknown Title'}</div>
+                            <div class="truncate-url"><a href="${row.url}" target="_blank" title="${row.url}">${row.url}</a></div>
+                        </td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            } catch (err) {
+                console.error("Error loading records:", err);
+            }
+        }
+
+        // Trigger Python forensic script
+        async function triggerScan() {
+            showToast("Starting background scan...", "info");
+            try {
+                const res = await fetch('/api/scan', { method: 'POST' });
+                const data = await res.json();
+                if (data.error) throw new Error(data.error);
+                showToast(data.message, "success");
+            } catch (err) {
+                console.error(err);
+                showToast("Failed to start scan.", "error");
+            }
+        }
+
+        // Client-side search filter
+        function filterTable() {
+            const input = document.getElementById("searchInput");
+            const filter = input.value.toUpperCase();
+            const table = document.getElementById("recordsTable");
+            const tr = table.getElementsByTagName("tr");
+
+            for (let i = 1; i < tr.length; i++) {
+                const td = tr[i].getElementsByTagName("td")[4]; // Title/URL column
+                if (td) {
+                    const txtValue = td.textContent || td.innerText;
+                    if (txtValue.toUpperCase().indexOf(filter) > -1) {
+                        tr[i].style.display = "";
+                    } else {
+                        tr[i].style.display = "none";
+                    }
+                }
+            }
+        }
+
+        // Toast Notification System
+        function showToast(msg, type) {
+            const toast = document.getElementById("toast");
+            toast.innerText = msg;
+            toast.className = `toast toast-${type} show`;
+            setTimeout(() => { toast.className = toast.className.replace("show", "hidden"); }, 3000);
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            loadStats();
+            loadRecords();
+        });
+    </script>
+</body>
+</html>
